@@ -2012,10 +2012,10 @@ function sceneTimes(cues,groupSizes){
   return starts.map((a,i)=>[a,starts[i+1]??30]);
 }
 
-const ACTS=['hesitate','lookDown','gasp','clutch','crossArms','turnToward','bow','offer','pour','walk','run','stand','sit','sitSad','standUp','jump','fall','dance','spin','wave','reach','hug','talk','argue','cry','laugh','celebrate','lookUp','think','turnAway','ride','enter','namaste','point','kneel'];
+const ACTS=['holdHands','hesitate','lookDown','gasp','clutch','crossArms','turnToward','bow','offer','pour','walk','run','stand','sit','sitSad','standUp','jump','fall','dance','spin','wave','reach','hug','talk','argue','cry','laugh','celebrate','lookUp','think','turnAway','ride','enter','namaste','point','kneel'];
 const OPT={place:['temple','void','garden','train','shop','city','courtyard','street','room','rooftop','ghat','fields','forest','mountain','beach'],time:['dawn','day','sunset','night'],
 fx:['none','rain','petals','hearts','fireflies'],crowd:['none','crowd'],
-camera:['wide','push','pull','orbit','track','low','high','close','over','side'],prop:['none','swing','bench','bike','door','moon','umbrella','cage','bird','letter','lamp'],
+camera:['arc','pan','wide','push','pull','orbit','track','low','high','close','over','side'],prop:['none','swing','bench','bike','door','moon','umbrella','cage','bird','letter','lamp'],
 look:['normal','flashback'],transition:['fade','flash','black','slide']};
 // One scene per lyric line. Very short lines join a neighbour; long stretches are cut in two on a beat.
 const num=(v,lo,hi,d)=>v!==null&&v!==''&&Number.isFinite(+v)?Math.max(lo,Math.min(hi,+v)):d;
@@ -2157,16 +2157,37 @@ function feel(a,k,t){
   if(e==='angry'){a.torso.rotation.x+=.14;al.rotation.z-=.25;ar.rotation.z+=.25}
   if(e==='surprised'){const j=Math.max(0,1-k*2.5);a.torso.rotation.x-=.25*j;a.hips.position.y+=.35*Math.sin(Math.PI*Math.min(1,k*3))}
 }
-// Reaction close-up in the last third, shot from the front of that character.
-function aim(cam,c,sc,p,t){
-  const focus=sc.update(p,t),who=c.closeup==='a'?sc.A:c.closeup==='b'?sc.B:null;
-  const other=who===sc.A?sc.B:sc.A,aside=who&&other?.g.visible?other.g.position.clone().sub(who.g.position):null;
-  const inTheWay=aside&&(aside.length()<2.2||aside.x*Math.sin(who.g.rotation.y+.25)+aside.z*Math.cos(who.g.rotation.y+.25)>aside.length()*.5&&aside.length()<7);
-  if(who&&who.g.visible&&p>.64&&!inTheWay){
-    const h=who.head.getWorldPosition(new THREE.Vector3()),r=who.g.rotation.y+.25,d=8.6-(p-.64)*3;
-    cam.position.set(h.x+Math.sin(r)*d,h.y+.4,h.z+Math.cos(r)*d);cam.lookAt(h.x,h.y-.7,h.z);
-  }else shoot(cam,c.camera,p,focus,sc.A);
+// ---------- camera: every shot is a continuous move around the characters ----------
+function viewOf(cam,c,p,f,A){
+  const e=p*p*(3-2*p),mix=(a,b)=>a+(b-a)*e,kind=c.camera,tall=cam.aspect<1;
+  // full circle only where no wall can get between camera and actors
+  const open=['fields','forest','mountain','beach','ghat','garden','void'].includes(c.place);
+  let az=0,el=.17,r=Math.max(tall?17:12,((f.spread||0)+3.5)/(tall?.42:.75)),ty=3,tx=f.x,tz=f.z;
+  if(kind==='orbit'){if(open){az=e*Math.PI*2;r=Math.min(Math.max(r,14),19)}else az=mix(-.75,.75)}
+  if(kind==='arc')az=mix(-.7,.45);
+  if(kind==='pan'){tx+=mix(-2.6,2.6);az=mix(-.12,.12)}
+  if(kind==='push')r*=mix(1.4,.82);
+  if(kind==='pull'){r*=mix(.75,1.4);el=mix(.08,.3)}
+  if(kind==='wide'){r*=1.45;el=.27;az=mix(-.15,.15)}
+  if(kind==='track'){az=mix(-.55,-.2);r*=.95}
+  if(kind==='side'){az=mix(-1,-.6)}
+  if(kind==='low'){el=-.04;ty=mix(3.4,4.4);r*=mix(1,.85);az=mix(.25,-.1)}
+  if(kind==='high'){el=mix(.75,.45);ty=1.8;az=mix(-.3,.3)}
+  if(kind==='close'){tx=A.g.position.x;tz=A.g.position.z;ty=4.2;el=.05;r=mix(11,8.5);az=mix(.28,-.18)}
+  if(kind==='over'){tx=A.g.position.x+1;tz=A.g.position.z;az=mix(2.55,2.3);el=.2;r=11;if(!open)az=mix(-.85,-.6)}
+  const pos=new THREE.Vector3(tx+Math.sin(az)*Math.cos(el)*r,Math.max(.8,ty+Math.sin(el)*r),tz+Math.cos(az)*Math.cos(el)*r);
+  return[pos,new THREE.Vector3(tx,ty,tz)];
 }
+// Glides into a reaction close-up instead of cutting to it.
+function aim(cam,c,sc,p,t){
+  const focus=sc.update(p,t),[pos,look]=viewOf(cam,c,p,focus,sc.A),who=c.closeup==='a'?sc.A:c.closeup==='b'?sc.B:null;
+  if(who?.g.visible){const other=who===sc.A?sc.B:sc.A,h=who.head.getWorldPosition(new THREE.Vector3()),ry=who.g.rotation.y+.25;
+    const clear=!other?.g.visible||other.g.position.distanceTo(who.g.position)>2.6;
+    let k=Math.min(1,Math.max(0,(p-.55)/.25));k=k*k*(3-2*k);
+    if(clear&&k){const d=9-(p-.55)*3;pos.lerp(new THREE.Vector3(h.x+Math.sin(ry)*d,h.y+.4,h.z+Math.cos(ry)*d),k);look.lerp(new THREE.Vector3(h.x,h.y-.7,h.z),k)}}
+  cam.position.copy(pos);cam.lookAt(look);
+}
+
 // Checks the plan itself. Whether a picture matches its lyric is judged separately by the AI.
 function problems(c,i){
   const steps=[...c.a,...c.b],out=[];
@@ -2198,7 +2219,7 @@ function build(c){
   let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
   const P=c.place;
   box(s,120,1,120,{courtyard:0xd9a066,street:0x8d7b83,room:0xb9734f,rooftop:0xc98a70,ghat:0xcfa986,fields:0x76b947,shop:0x8a5a36,temple:0xcdb08a,void:0x241b3d,garden:0x5f9e42,train:0x55844a,forest:0x4f8a45,beach:0xf2d29b,mountain:0x86b86a,city:0x565a70}[P]||0x76b947,0,-.5);
-  const tree=(x,z,h)=>{box(s,.7,h,.7,0x7a4a30,x,h/2,z);for(let i=0;i<5;i++)orb(s,1.3+rnd()*.5,mat(i%2?0x3f9b4f:0x62b852),x+rnd()*2-1,h+rnd()*1.6,z+rnd()*1.6-.8)};
+  const tree=(x,z,h)=>{box(s,.7,h,.7,0x7a4a30,x,h/2,z);for(let i=0;i<5;i++)orb(s,1.3+rnd()*.5,windy(i%2?0x3f9b4f:0x62b852),x+rnd()*2-1,h+rnd()*1.6,z+rnd()*1.6-.8)};
   const house=(x,z,w,h,col)=>{box(s,w,h,3,col,x,h/2,z);box(s,w+.6,.4,3.6,0xfff1d6,x,h+.1,z);
     for(let i=0;i<Math.floor(w);i+=1)box(s,.4,.5,.3,col,x-w/2+.5+i,h+.55,z+1.5);
     box(s,1.6,2.6,.2,0x2a7f86,x,1.3,z+1.55);orb(s,.8,mat(0x2a7f86),x,2.6,z+1.45).scale.z=.2;
@@ -2219,11 +2240,11 @@ function build(c){
   if(P==='rooftop'){for(let x=-10;x<=10;x+=1.25)box(s,.5,1.4,.5,0xfff1d6,x,.7,-6);box(s,21,.35,.8,0xfff1d6,0,1.5,-6);add(s,new THREE.CylinderGeometry(1.4,1.4,2.4,18),mat(0x33363f),-7,2.4,-4);
     for(let i=0;i<12;i++)house(i*6-33+rnd()*2,-22-rnd()*14,5,3+rnd()*6,[0xc98ca0,0x8fa8c9,0xd9b38c][i%3]);
     for(let i=0;i<5;i++){const k=box(s,1,1,.08,[0xff4f78,0xffd23f,0x2fc6a0][i%3],rnd()*16-8,9+rnd()*6,-10);k.rotation.z=.78}}
-  if(P==='ghat'){add(s,rounded(90,.2,30),lit(night?0x1d3566:0x4fa9c4),0,.05,-23);for(let i=0;i<4;i++)box(s,30,.35,1,0xe0bd98,0,.7-i*.2,-5.5-i);
+  if(P==='ghat'){for(let i=0;i<4;i++)box(s,30,.35,1,0xe0bd98,0,.7-i*.2,-5.5-i);
     for(let i=0;i<14;i++)diya(rnd()*20-10,-10-rnd()*10);house(-14,-34,9,11,0xd9a066);house(12,-36,11,9,0xc98ca0)}
   if(P==='fields'){for(let i=0;i<350;i++){const x=rnd()*40-20,z=rnd()*34-26;if(Math.abs(x)<4&&z>-3)continue;box(s,.08,.7,.08,0x4f8f34,x,.35,z);orb(s,.17,mat(0xffd836),x,.75,z)}
     for(let i=0;i<9;i++)tree((rnd()<.5?-1:1)*(8+rnd()*10),-6-rnd()*20,3+rnd()*3)}
-  if(P==='beach'){add(s,rounded(90,.2,40),lit(night?0x1d3566:0x3fb6c8),0,.05,-28);for(let i=0;i<3;i++)add(s,rounded(60,.12,.4),lit(0xffffff),0,.18,-8.5-i*3);
+  if(P==='beach'){for(let i=0;i<3;i++)add(s,rounded(60,.12,.4),lit(0xffffff),0,.18,-8.5-i*3);
     for(const x of[-8,9]){box(s,.6,7,.6,0x8a5a3a,x,3.5,-6);for(let i=0;i<6;i++){const l=box(s,3.6,.2,.9,0x3f9b4f,x+Math.cos(i)*1.5,7,-6+Math.sin(i)*1.5);l.rotation.y=-i;l.rotation.z=-.2}}}
   if(P==='mountain'){for(let i=0;i<7;i++){const h=10+rnd()*14,x=i*11-33,z=-34-rnd()*12;add(s,new THREE.ConeGeometry(9,h,6),mat(0x6f7fa8),x,h/2,z);add(s,new THREE.ConeGeometry(2.8,h*.31,6),mat(0xffffff),x,h*.86,z)}
     for(let i=0;i<8;i++)tree((i%2?1:-1)*(7+rnd()*8),-4-rnd()*16,2+rnd()*2)}
@@ -2231,13 +2252,13 @@ function build(c){
     for(let y=1.5;y<h-1;y+=1.8)for(const d of[-1,1])if(rnd()<.6)add(s,rounded(.7,.8,.1),lit(0xffd97a),x+d,y,z+2.02)}
   if(P==='forest')for(let i=0;i<30;i++)tree((i%2?1:-1)*(5+rnd()*14),4-rnd()*32,3+rnd()*3);
   if(P!=='void'&&P!=='temple'&&P!=='room'&&P!=='city'&&P!=='beach'&&P!=='mountain'){tree(-11,-12,4);tree(12,-14,5);for(let i=0;i<9;i++)orb(s,9+rnd()*6,mat(0x7a86ae),i*13-52,-4,-70);
-    if(!night)for(let i=0;i<14;i++)orb(s,1.4+rnd(),lit(0xffffff),i*5-32+rnd()*3,22+rnd()*9,-48).scale.y=.45}
-  dress(s,c,rnd);sets(s,c);merge(s);
+    }
+  dress(s,c,rnd);sets(s,c);const alive=living(s,c,rnd);merge(s);
   const people=cast(s,c),props3=objects(s,c,people),fx=[],col={rain:0xcfe4ff,petals:0xff8fb5,hearts:0xff3d6e,fireflies:0xfff27a}[c.fx];
   if(col)for(let i=0;i<(c.fx==='rain'?280:70);i++){const m=c.fx==='rain'?add(s,rounded(.04,.7,.04),lit(col),0,0,0):orb(s,c.fx==='fireflies'?.08:.14,lit(col),0,0,0);
     m.castShadow=false;m.o=[rnd()*20-10,rnd()*15,rnd()*18-11];fx.push(m)}
   return{s,A:people.A,B:people.B,update(p,t){
-    const focus=people.update(p,t),thing=props3(p,t);if(thing&&(c.focus==='objects'||!c.a.length&&!c.b.length)){focus.x=thing.x;focus.z=thing.z;focus.spread=4}else if(thing){focus.spread=Math.max(focus.spread||0,Math.abs(thing.x-focus.x)+2.5);focus.x=(focus.x+thing.x)/2}if(s.userData.train)s.userData.train.position.x=4-p*8;
+    alive(t,p);const focus=people.update(p,t),thing=props3(p,t);if(thing&&(c.focus==='objects'||!c.a.length&&!c.b.length)){focus.x=thing.x;focus.z=thing.z;focus.spread=4}else if(thing){focus.spread=Math.max(focus.spread||0,Math.abs(thing.x-focus.x)+2.5);focus.x=(focus.x+thing.x)/2}if(s.userData.train)s.userData.train.position.x=4-p*8;
     fx.forEach((m,i)=>{const v={rain:-18,petals:-1.4,hearts:1.3,fireflies:.25}[c.fx];
       m.position.set(m.o[0]+(c.fx==='rain'?0:Math.sin(t*1.7+i)*.6),((m.o[1]+v*t)%15+15)%15,m.o[2])});
     return focus;
@@ -2249,7 +2270,7 @@ const shape=(k,make)=>geos[k]||(geos[k]=make());
 // Cartoon character. Joints: hips > (legs: hip, knee) and torso > (arms: shoulder, elbow), head.
 function person(s,woman,mood,colour,hair){
   const hc=hair||0x241510,main=colour??(woman?0xc9245c:0xf2e6c9),trim=woman?0xf5b93a:0x2f7a8c,skin=0xd99a6c,pants=woman?main:0x36406e;
-  const g=grp(s),hips=grp(g,0,2.15,0),torso=grp(hips);
+  const g=grp(s),hips=grp(g,0,2.15,0),torso=grp(hips),braid=[];let cloth,skirtMesh;
   const ball=(p,r,c,x,y,z,sx=1,sy=1,sz=1)=>{const m=add(p,shape('b'+r,()=>new THREE.SphereGeometry(r,20,14)),soft(c),x,y,z);m.scale.set(sx,sy,sz);return m};
   const tube=(p,a,b,h,c,y)=>add(p,shape(`c${a},${b},${h}`,()=>new THREE.CylinderGeometry(a,b,h,18,1,true)),soft(c),0,y,0);
   const limb=(p,x,y,c,c2,hand)=>{const u=grp(p,x,y,0);ball(u,.3,c,0,0,0);tube(u,.29,.23,.95,c,-.47);
@@ -2260,7 +2281,7 @@ function person(s,woman,mood,colour,hair){
   if(woman){const pts=[[1.25,-1.45],[1.05,-.9],[.75,-.2],[.55,.35]].map(([x,y])=>new THREE.Vector2(x,y));
     const skirt=add(torso,shape('skirt',()=>new THREE.LatheGeometry(pts,24)),soft(main),0,0,0);skirt.material.side=THREE.DoubleSide;
     add(torso,shape('hem',()=>new THREE.TorusGeometry(1.22,.07,8,32)),soft(trim),0,-1.42,0).rotation.x=Math.PI/2;
-    const d=tube(torso,.09,.2,2.3,trim,.55);d.position.set(-.3,.55,.52);d.rotation.z=-.45}
+    skirtMesh=skirt;const d=cloth=tube(torso,.09,.2,2.3,trim,.55);d.position.set(-.3,.55,.52);d.rotation.z=-.45}
   else{tube(torso,.68,.82,.9,main,-.1);for(let i=0;i<4;i++)ball(torso,.05,trim,0,1.35-i*.33,.52+i*.03)}
   add(torso,shape('neckring',()=>new THREE.TorusGeometry(.27,.06,8,20)),soft(trim),0,1.72,0).rotation.x=Math.PI/2;
   const arms=[-1,1].map(i=>limb(torso,i*.82,1.45,main,skin,true));
@@ -2270,10 +2291,10 @@ function person(s,woman,mood,colour,hair){
   ball(head,.09,0xc9825a,0,-.08,.8,.9,.8,.8);
   const cap=add(head,shape('cap',()=>new THREE.SphereGeometry(.9,24,14,0,Math.PI*2,0,1.15)),soft(hc),0,.04,-.04);cap.rotation.x=-.28;
   ball(head,.84,hc,0,.02,-.17,1.02,1.03,.9);
-  if(woman){ball(head,.36,hc,0,.1,-.9);for(const i of[-1,1])ball(head,.22,hc,i*.7,.02,.05,.55,2.1,1);for(let i=0;i<6;i++)ball(head,.2-i*.018,hc,0,-.45-i*.28,-.78+i*.02);ball(head,.05,0xc4103c,0,.33,.8)}
+  if(woman){ball(head,.36,hc,0,.1,-.9);for(const i of[-1,1])ball(head,.22,hc,i*.7,.02,.05,.55,2.1,1);for(let i=0;i<6;i++)braid.push(ball(head,.2-i*.018,hc,0,-.45-i*.28,-.78+i*.02));ball(head,.05,0xc4103c,0,.33,.8)}
   else{ball(head,.34,hc,.22,.66,.48,1.5,.6,.9);ball(head,.3,hc,-.3,.7,.36,1.2,.7,1)}
   const f=add(head,shape('face',()=>new THREE.SphereGeometry(.845,24,18,Math.PI/2-.8,1.6,Math.PI/2-.72,1.5)),face(mood,false),0,0,0);f.scale.set(.985,1.05,.955);f.castShadow=f.receiveShadow=false;
-  return{g,hips,torso,legs,arms,head,f,mood};
+  return{g,hips,torso,legs,arms,head,f,mood,braid,cloth,skirtMesh};
 }
 // Box with softly bevelled edges.
 function rounded(w,h,d){
@@ -2307,6 +2328,7 @@ function pose(a,act,u,t){
     case'clutch':{const k=ease(u*2);ar.rotation.x=-.75*k;ar.rotation.z=-.45*k;er.rotation.x=-1.7*k;a.torso.rotation.x=.3*k;a.head.rotation.x=.3*k;sitDown(.4*ease((u-.45)*2));break}
     case'crossArms':arm(-.5,-.62,-1.6,-1.45);al.rotation.z=.55;ar.rotation.z=-.55;a.torso.rotation.x=-.08;a.head.rotation.y=.35*Math.sin(t*.8);break;
     case'turnToward':{const k=ease((u-.25)*2.4);a.g.rotation.y+=Math.PI*(1-k);a.head.rotation.y=.7*ease(u*4)*(1-k);break}
+    case'holdHands':{const side=a.partnerSide||1,u2=ease(u*2.5);(side>0?ar:al).rotation.z=side*.75*u2;a.head.rotation.y=side*.35*u2;a.mood='love';break}
     case'walk':step(.6,.9,.07);break;
     case'run':step(1.1,1.7,.3);break;
     case'sit':sitDown(ease(u*3));arm(-.5,-.5,-.5,-.5);a.head.rotation.y=Math.sin(t)*.5;break;
@@ -2343,21 +2365,25 @@ function perform(a,steps,other,u,t,secs){
   const n=steps.length,i=Math.min(n-1,Math.floor(u*n)),k=u*n-i,q=steps[i],from=steps[i-1]||q,stepSecs=secs/n;
   const dx=q.x-from.x,dz=q.z-from.z,far=Math.hypot(dx,dz),mover=['walk','run','ride'].includes(q.do);
   const share=far<.4?0:mover?1:.55,m=share?Math.min(1,k/share):1,e=m*m*(3-2*m);
-  a.g.position.set(from.x+dx*e,0,from.z+dz*e);
+  a.g.position.set(from.x+dx*e,0,from.z+dz*e);const gone=far*e;
   const travelling=share>0&&m<1,act=travelling&&!mover?(far/(stepSecs*share)>3?'run':'walk'):q.do;
   const oq=other?.[Math.min(other.length-1,Math.floor(u*other.length))];
   const heading=travelling?Math.atan2(dx,dz):q.face==='partner'&&oq?Math.max(-.95,Math.min(.95,Math.atan2(oq.x-q.x,oq.z-q.z))):{away:Math.PI,left:-1.3,right:1.3}[q.face]??0;
-  a.g.rotation.y=heading;
+  const turnK=Math.min(1,k*stepSecs/.4),prior=a.stepHeading??heading;
+  a.g.rotation.y=prior+Math.atan2(Math.sin(heading-prior),Math.cos(heading-prior))*turnK;a.lastHeading=a.g.rotation.y;
   const local=travelling?m:share<1?Math.max(0,(k-share)/(1-share)):k;
   a.torso.position.y=0;
   if(a.emotion!==q.emotion){a.emotion=q.emotion}
-  a.act=act;pose(a,act,local,t);feel(a,k,t);
+  const shown=!travelling&&mover&&act!=='ride'?'stand':act;
+  a.act=shown;pose(a,shown,local,travelling&&mover?gone*(act==='run'?.285:.5):t);feel(a,k,t);
+  const flow=travelling?.22:.06;a.braid.forEach((b,n)=>{b.position.x=Math.sin(t*3-n*.7)*flow*n*.3;b.position.z=-.78+n*.02-(travelling?n*.07:0)});
+  if(a.cloth){a.cloth.rotation.x=Math.sin(t*2.6)*flow+(travelling?.18:0);a.skirtMesh.rotation.set(Math.sin(t*4)*flow*.3,0,Math.sin(t*3.1)*flow*.3)}
   if(i&&k*stepSecs<.14&&from.emotion!==q.emotion)a.f.material=face(a.emotion,true);
   // ease out of the previous pose instead of snapping
   const w=Math.min(1,k*stepSecs/.3);
   if(a.last&&w<1){JOINTS(a).forEach((j,x)=>{const[px,py,pz]=a.last.r[x];j.rotation.set(px+(j.rotation.x-px)*w,py+(j.rotation.y-py)*w,pz+(j.rotation.z-pz)*w)});
     a.hips.position.y=a.last.y+(a.hips.position.y-a.last.y)*w}
-  if(a.step!==i){a.step=i;a.last=a.prevFrame}
+  if(a.step!==i){a.stepHeading=a.lastHeading;a.step=i;a.last=a.prevFrame}
   a.prevFrame={r:JOINTS(a).map(j=>[j.rotation.x,j.rotation.y,j.rotation.z]),y:a.hips.position.y};
   return q.do;
 }
@@ -2368,7 +2394,7 @@ function pixels(){
   grain=new THREE.CanvasTexture(c);grain.magFilter=THREE.NearestFilter;grain.wrapS=grain.wrapT=THREE.RepeatWrapping;return grain;
 }
 function scatter(s,size,colour,pts,glow){
-  const m=new THREE.InstancedMesh(rounded(...size),glow?lit(colour):mat(colour),pts.length),o=new THREE.Object3D();
+  const m=new THREE.InstancedMesh(rounded(...size),glow?lit(colour):windy(colour),pts.length),o=new THREE.Object3D();
   pts.forEach((p,i)=>{o.position.set(p[0],p[1],p[2]);o.updateMatrix();m.setMatrixAt(i,o.matrix)});m.receiveShadow=true;s.add(m);
 }
 function dress(s,c,rnd){
@@ -2393,6 +2419,47 @@ function sets(s,c){
     for(const x of[-7,0,7]){box(s,.08,3,.08,0x22222a,x,11,-3);add(s,rounded(.9,1,.9),lit(0xffc46b),x,9.2,-3)}box(s,5,1.6,1.4,0xa8743f,-6.5,.8,-2)}
   if(P==='garden'){for(let i=0;i<=20;i++){const a=i/20*Math.PI;box(s,1.3,1.3,1.6,i%2?0x9a9a92:0x84847e,Math.cos(a)*5.5,3+Math.sin(a)*5.5,-6);if(i%2)box(s,.7,.7,.7,0xff6f9c,Math.cos(a)*5.9,3.3+Math.sin(a)*5.9,-5.2)}
     for(const x of[-5.5,5.5])box(s,1.3,3,1.6,0x84847e,x,1.5,-6);for(let z=8;z>-18;z-=1.6)box(s,3.4,.06,1.3,0xb7a58c,Math.sin(z*.4),.03,z)}
+}
+// ---------- living environment ----------
+const wind={value:0};
+// Vertex-shader wind and waves: hundreds of leaves move at almost no cost.
+function windy(colour,water){
+  const k=(water?'water':'wind')+colour;if(mats[k])return mats[k];
+  const m=new THREE.MeshLambertMaterial({color:new THREE.Color(colour).convertSRGBToLinear()});
+  m.onBeforeCompile=sh=>{sh.uniforms.uTime=wind;sh.vertexShader='uniform float uTime;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  vec3 at=position;
+  #ifdef USE_INSTANCING
+  at+=instanceMatrix[3].xyz;
+  #endif
+  ${water?'transformed.y+=sin(at.x*.7+uTime*2.2)*.16+sin(at.z*1.1+uTime*1.7)*.12;':'transformed.x+=sin(uTime*1.9+at.x*.6+at.z*.4)*.035*at.y;transformed.z+=cos(uTime*1.4+at.x*.3)*.015*at.y;'}`)};
+  m.customProgramCacheKey=()=>water?'water':'wind';
+  return mats[k]=m;
+}
+// Adds everything that moves around the set and returns its per-frame update.
+function living(s,c,rnd){
+  const P=c.place,indoor=P==='room'||P==='shop',night=c.time==='night',moving=[];
+  const live=()=>{const g=grp(s);g.userData.live=true;return g};
+  const open=['fields','forest','mountain','beach','ghat','garden'].includes(P);
+  if(!indoor&&P!=='void'){
+    const sky=live();for(let i=0;i<22;i++){const a=i/22*6.283,cl=grp(sky,Math.cos(a)*62,19+rnd()*14,Math.sin(a)*62);
+      for(let j=0;j<4;j++){const puff=orb(cl,1.6+rnd()*1.6,lit(night?0x39406e:0xffffff),j*2.2-3,rnd()*.8,rnd()*2);puff.scale.y=.6;puff.castShadow=false}}
+    moving.push(t=>sky.rotation.y=t*.018);
+  }
+  if(open){for(let i=0;i<46;i++){const a=i/46*6.283+rnd()*.1,r=26+rnd()*14,x=Math.cos(a)*r,z=Math.sin(a)*r,h=2+rnd()*3;
+      if(P==='beach'&&z<0||P==='ghat'&&z<0)continue;
+      box(s,.7,h,.7,0x7a4a30,x,h/2,z);for(let j=0;j<3;j++)add(s,shape('leaf',()=>new THREE.SphereGeometry(1.7,12,8)),windy(j%2?0x3f9b4f:0x62b852),x+rnd()*2-1,h+j*.9,z+rnd()*2-1)}
+    for(const[x,z]of[[-4.6,8],[4.9,7],[-6.5,3],[6.8,-2]])for(let j=0;j<14;j++)add(s,shape('blade',()=>new THREE.ConeGeometry(.07,1.4,5)),windy(0x3f8a3a),x+rnd()*1.4-.7,.8,z+rnd()*1.4-.7)}
+  if(P==='ghat'||P==='beach'){const g=new THREE.PlaneGeometry(100,40,90,36);g.rotateX(-Math.PI/2);const w=new THREE.Mesh(g,windy(night?0x1d3566:0x3fa6c8,true));w.position.set(0,.2,-29);w.receiveShadow=true;w.userData.live=true;s.add(w)}
+  if(P==='mountain'){const k=document.createElement('canvas');k.width=64;k.height=128;const x=k.getContext('2d');x.fillStyle='#7cc4e8';x.fillRect(0,0,64,128);x.fillStyle='#fff';for(let i=0;i<60;i++)x.fillRect(rnd()*64,rnd()*128,2,8+rnd()*18);
+    const tex=new THREE.CanvasTexture(k);tex.wrapT=THREE.RepeatWrapping;tex.repeat.y=2;const fall=new THREE.Mesh(new THREE.PlaneGeometry(4,16),new THREE.MeshBasicMaterial({map:tex}));fall.position.set(-9,8,-27);fall.userData.live=true;s.add(fall);
+    box(s,6,16,2,0x66788a,-9,8,-28.3);moving.push(t=>tex.offset.y=t*.9)}
+  // drifting dust, petals or fireflies, one draw call
+  const n=140,pos=new Float32Array(n*3),base=Array.from({length:n},()=>[rnd()*30-15,rnd()*11,rnd()*26-13]);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const dots=new THREE.Points(g,new THREE.PointsMaterial({color:night?0xffee88:0xfff4e0,size:night?.16:.09,transparent:true,opacity:.8}));dots.frustumCulled=false;dots.userData.live=true;s.add(dots);
+  moving.push(t=>{base.forEach(([x,y,z],i)=>{pos[i*3]=((x+t*.5+15)%30)-15;pos[i*3+1]=(y+Math.sin(t+i)*.4+11)%11;pos[i*3+2]=z+Math.cos(t*.7+i)*.3});g.attributes.position.needsUpdate=true});
+  return(t,p)=>{wind.value=t;moving.forEach(f=>f(t));
+    if(c.time==='sunset')s.traverse(o=>{if(o.isDirectionalLight&&o.castShadow){o.intensity=.95-.45*p;o.position.y=16-9*p}})};
 }
 function cast(s,c){
   const moodOf=l=>l.some(q=>['cry','sitSad','argue','turnAway'].includes(q.do))?'sad':l.some(q=>['laugh','dance','celebrate','jump'].includes(q.do))?'happy':l.some(q=>q.do==='hug')?'love':'longing';
@@ -2419,9 +2486,10 @@ function cast(s,c){
   return{A,B,update(u,t){
     const mix=(a,b,k)=>a+(b-a)*Math.min(1,Math.max(0,k));
     const now=perform(A,c.a,B&&c.b,u,t,secs);
+    if(B){const dx=B.g.position.x-A.g.position.x;A.partnerSide=dx>0?1:-1;B.partnerSide=-A.partnerSide}
     ghost.forEach(m=>m.opacity=.65*(1-u)+.08);
     if(B){perform(B,c.b,c.a,u,t+.37,secs);
-      const d=B.g.position.clone().sub(A.g.position),len=d.length(),min=now==='hug'?1.55:2.3;
+      const d=B.g.position.clone().sub(A.g.position),len=d.length(),min=now==='hug'?1.55:now==='holdHands'?2.1:2.3;
       if(c.a.length&&len<min){const side=len>.05?d.normalize():new THREE.Vector3(1,0,0),push=(min-len)/2;A.g.position.addScaledVector(side,-push);B.g.position.addScaledVector(side,push)}}
     extras.forEach((x,i)=>{x.g.rotation.y=0;pose(x,['dance','celebrate','wave','talk'][i],u,t+i*.6)});
     if(B&&c.a.length)for(const[me,you]of[[A,B],[B,A]]){if(!['stand','talk','reach','wave','hesitate','crossArms','gasp'].includes(me.act))continue;
@@ -2433,27 +2501,8 @@ function cast(s,c){
     if(ride){const g=Math.sin(t*1.1)*.3;ride.rotation.x=g;[A,B].forEach((q,i)=>{if(!q)return;pose(q,'sit',1,t);q.g.position.set(B?(i?.85:-.85):0,8-6.6*Math.cos(g)-.95,-6.6*Math.sin(g));q.g.rotation.y=0})}
     const a=A.g.position,b=B?B.g.position:a;
     if(!c.a.length)return{x:B?b.x:0,z:B?b.z:0,spread:0};
-    return{x:(a.x+b.x)/2,z:(a.z+b.z)/2,spread:Math.abs(a.x-b.x)};
+    return{x:(a.x+b.x)/2,z:(a.z+b.z)/2,spread:Math.hypot(a.x-b.x,a.z-b.z)};
   }};
-}
-function shoot(cam,kind,p,f,A){
-  const e=p*p*(3-2*p),ax=A.g.position.x,az=A.g.position.z;let x=f.x,y=5,z=f.z+19,tx=f.x,ty=3,tz=f.z;
-  if(kind==='wide'){z+=7;y=7}
-  if(kind==='push')z=f.z+23-e*9;
-  if(kind==='pull'){z=f.z+11+e*12;y=4+e*4}
-  if(kind==='orbit'){const q=-.8+e*1.6;x=f.x+Math.sin(q)*19;z=f.z+Math.cos(q)*19}
-  if(kind==='track'){x=f.x-6+e*4;z=f.z+17}
-  if(kind==='low'){y=1.1;z=f.z+15-e*2;ty=4}
-  if(kind==='high'){y=14-e*3;z=f.z+15;ty=1.5}
-  if(kind==='close'){x=ax+1.5-e*3;tx=ax;tz=az;const hy=A.head.getWorldPosition(new THREE.Vector3()).y;y=hy+.3;z=az+11-e*1.5;ty=hy-1.6}
-  if(kind==='over'){x=ax-3.5;z=az+10;y=6.5;tx=ax+1.5;ty=3.2;tz=az-2}
-  if(kind==='side'){x=f.x-13+e*5;z=f.z+14}
-  if(kind==='letter'){x=ax+2.5-e*2;y=5.5;z=az+13;tx=ax;ty=4;tz=az}
-  x+=Math.sin(p*Math.PI)*1.3;y+=Math.sin(p*6)*.15;
-  const v=new THREE.Vector3(x-tx,y-ty,z-tz),need=kind==='close'||kind==='over'?0:((f.spread||0)+3.5)/.42;
-  if(v.length()<need)v.setLength(need);
-  if(cam.aspect>1)v.multiplyScalar(.68);
-  cam.position.set(tx+v.x,ty+v.y,tz+v.z);cam.lookAt(tx,ty,tz);
 }
 
 
@@ -2679,7 +2728,7 @@ $('test').onclick=async()=>{
 // Joins all scenery that shares a material into one mesh.
 function merge(s){
   s.updateMatrixWorld(true);const groups=new Map();
-  s.traverse(o=>{if(!o.isMesh||o.isInstancedMesh)return;for(let p=o;p;p=p.parent)if(p===s.userData.train)return;
+  s.traverse(o=>{if(!o.isMesh||o.isInstancedMesh)return;for(let p=o;p;p=p.parent)if(p===s.userData.train||p.userData.live)return;
     const k=o.material.uuid+o.castShadow;(groups.get(k)||groups.set(k,[]).get(k)).push(o)});
   for(const list of groups.values()){
     if(list.length<2)continue;
@@ -2906,7 +2955,7 @@ async function renderScene(film,i,cfg,cam,first,last,subs,progress){
 }
 async function renderFilm(film,key,wide,label){
   const Q=QUALITY[$('quality').value];FPS=Q.fps;W=(wide?1280:720)*Q.k;H=(wide?720:1280)*Q.k;
-  const name=`${key}-${W}-${FPS}.mp4`;
+  const name=`${key}-r2-${W}-${FPS}.mp4`;
   if(await load('done:'+name))try{const f=await(await(await navigator.storage.getDirectory()).getFileHandle(name)).getFile();if(f.size)return f}catch(e){}
   out.width=W;out.height=H;out.hidden=false;stage=label;
   let cfg;for(const codec of['avc1.4d0028','avc1.42001f']){const c={codec,width:W,height:H,bitrate:Q.rate,framerate:FPS};if(window.VideoEncoder&&(await VideoEncoder.isConfigSupported(c)).supported){cfg=c;break}}
@@ -2919,7 +2968,7 @@ async function renderFilm(film,key,wide,label){
   const progress=()=>{began||=performance.now();made++;done++;const now=performance.now();if(now-shown<700)return;shown=now;
     const rate=made/((now-began)/1000);say(`${label}: scene ${index+1} of ${n}, ${Math.round(done/frameAt(n)*100)}%. Measured ${rate.toFixed(1)} frames/s${made>FPS*2?`, about ${Math.ceil((frameAt(n)-done)/rate/60)} min left`:''}.${slow?' This browser is drawing without the graphics chip, so it will be very slow.':''}`)};
   for(let i=0;i<n;i++){
-    const id=`${key}:${W}:${FPS}:${i}`;index=i;
+    const id=`${key}:r2:${W}:${FPS}:${i}`;index=i;
     if(await load(id)){done+=frameAt(i+1)-frameAt(i);continue}
     await keep(id,await renderScene(film,i,cfg,cam,frameAt(i),frameAt(i+1),subs,progress));
   }
@@ -2928,10 +2977,10 @@ async function renderFilm(film,key,wide,label){
   try{const dir=await navigator.storage.getDirectory(),handle=await dir.getFileHandle(name,{create:true});file={handle,stream:await handle.createWritable()};target=new Mp4Muxer.FileSystemWritableFileStreamTarget(file.stream)}
   catch(e){target=new Mp4Muxer.ArrayBufferTarget()}
   const muxer=new Mp4Muxer.Muxer({target,video:{codec:'avc',width:W,height:H},audio:{codec:sound.mux,numberOfChannels:2,sampleRate:48000},fastStart:file?false:'in-memory'});
-  for(let i=0;i<n;i++){const part=await load(`${key}:${W}:${FPS}:${i}`);part.chunks.forEach(([d,type,ts,dur],k)=>muxer.addVideoChunkRaw(d,type,ts,dur,k?undefined:part.meta))}
+  for(let i=0;i<n;i++){const part=await load(`${key}:r2:${W}:${FPS}:${i}`);part.chunks.forEach(([d,type,ts,dur],k)=>muxer.addVideoChunkRaw(d,type,ts,dur,k?undefined:part.meta))}
   await writeAudio(muxer,film,sound.cfg);muxer.finalize();out.hidden=true;
   if(file){await file.stream.close();await keep('done:'+name,1);
-    for(let i=0;i<n;i++)await idb('readwrite',s=>s.delete(`${key}:${W}:${FPS}:${i}`));
+    for(let i=0;i<n;i++)await idb('readwrite',s=>s.delete(`${key}:r2:${W}:${FPS}:${i}`));
     return file.handle.getFile()}
   return new Blob([target.buffer],{type:'video/mp4'});
 }
